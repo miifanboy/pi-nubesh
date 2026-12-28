@@ -1,78 +1,49 @@
-# pi nube.sh extension
+# pi-nubesh
 
-A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provider with a live model catalog and correct pricing metadata, so Pi's built-in cost display (footer, `/session`) — including cache-hit accounting — works out of the box.
+The **nube.sh** provider for [pi.dev](https://pi.dev). Install it once and nube.sh models show up in Pi's model picker — with live model discovery and accurate cost tracking, including cache hits.
 
-## What it does
+## Features
 
-1. **Registers the `nube-sh` provider** (OpenAI-compatible API):
-   - Base URL: `https://ai.nube-api.com/v1`
-   - Auth: stored `/login` credential, or the `NUBE_SH` environment variable (sent as `Authorization: Bearer <key>`)
-   - API: `openai-completions` (Pi's built-in OpenAI Chat Completions streaming, so tool calls, cancellation, and usage accounting are handled by Pi)
-2. **Discovers models** via `GET /v1/models` — the model list endpoint is the source of truth, not the pricing endpoint. The catalog is fetched at startup (via the `NUBE_SH` env var when set) and refreshed through the provider's `refreshModels` hook — which Pi runs in the background at interactive startup, when `/model` opens, after `/login`, and on `pi update --models` — using the stored login credential. New models show up without editing this repo.
-3. **Fetches pricing** from `GET /v1/models/pricing` and joins it to the model list by name (case-insensitive). Pricing metadata contributes:
-   - input / output / cache-read cost per million tokens
-   - context window (`public_context_window`)
-   - capabilities from `public_tags` (`image` → image input, `reasoning` → thinking support)
+- **One-command setup** — adds `nube.sh` as a Pi provider via `/login nube-sh`.
+- **Live model catalog** — models are fetched from `GET /v1/models` at startup and refreshed automatically (startup, opening `/model`, after login), so new models appear without updating the package.
+- **Accurate pricing** — rates are joined from `GET /v1/models/pricing` (input / output / cache-read per million tokens, context windows, vision and reasoning capabilities).
+- **Cost display with cache hits** — Pi's built-in footer and `/session` show cost and token usage, with cached prompt tokens priced at the cache-read rate. No extra commands needed.
+- **Standard auth** — your key is stored by Pi's `/login` flow in `auth.json` (or use the `NUBE_SH` environment variable).
+- **OpenAI-compatible streaming** — uses Pi's built-in implementation, so tool calling, cancellation, and usage accounting all work.
 
-   A pricing fetch failure is non-fatal: models are still registered with zero rates.
-4. **Cost display is Pi's built-in one** — the footer shows accumulated usage and cost, and `/session` shows token usage and cost for the session. Cache hits are included automatically: Pi prices `usage.cost.cacheRead` from the model's cache-read rate (fetched from the pricing endpoint), and the footer reports cache read/write tokens (`R`/`W`) and the cache-hit rate. No provider-specific cost command is needed.
+## Install
 
-## Setup
+```bash
+pi install npm:pi-nubesh
+```
 
-1. Register the API key with Pi's default login flow:
+Or try it once without installing:
 
-   ```
-   /login nube-sh
-   ```
+```bash
+pi -e npm:pi-nubesh
+```
 
-   Pi prompts "Enter API key" (secret input) and stores the credential in
-   `~/.pi/agent/auth.json`. After login, Pi refreshes the model catalog in the
-   background. The stored credential takes precedence over environment variables.
+## Tutorial
 
-   Alternatively, set the `NUBE_SH` environment variable before starting Pi:
+1. **Install** the package (command above), then start `pi`.
+2. **Log in**: run `/login nube-sh` and paste your API key (create one at [console.nube.sh](https://console.nube.sh) → AI Model / API → Key management). Pi stores it securely in `auth.json`.
+3. **Pick a model**: run `/model` and choose a `nube-sh` model. Not sure which? Pick `Agent` — nube.sh's smart-routing model. Other popular options: `DeepSeek-V4.1-Flash` (vision + tools, 1M context), `GLM-5.3`, `Kimi-K3.1-Pro`.
+4. **Chat**. The footer shows your accumulated cost and token usage as you go; `/session` shows the full breakdown. Cache hits (repeated prompt prefixes) are priced at the discounted cache-read rate automatically.
 
-   ```powershell
-   $env:NUBE_SH = "sk-..."
-   ```
+## Configuration
 
-   (This is what a `.env` file in this repo is for — local testing only. The
-   extension itself never reads `.env`; it uses Pi's default `/login`
-   credential storage.)
+| Option | How |
+|---|---|
+| API key (recommended) | `/login nube-sh` — stored in `~/.pi/agent/auth.json` |
+| API key (env / CI) | set `NUBE_SH` before starting Pi |
+| Log out | `/logout nube-sh` |
 
-2. Load the extension. Either point Pi at this directory:
+## Notes
 
-   ```bash
-   pi --extension ./nube-sh
-   ```
+- Base URL: `https://ai.nube-api.com/v1` (OpenAI-compatible). nube.sh also offers an Anthropic-compatible endpoint at `https://ai.nube-api.com` — this package uses the OpenAI one.
+- Pricing fetch failures are non-fatal: models still register (with zero rates) and pricing is retried on the next refresh.
+- See the [nube.sh API guide](https://support.nube.sh/en-us/docs/service-%26-products/39) for model IDs, limits, and billing details.
 
-   or make it a project extension by copying/symlinking the `nube-sh/` directory into `.pi/extensions/`, or list it in settings under `extensions`.
+## License
 
-3. Select a `nube.sh` model (e.g. `Agent`, `DeepSeek-V4.1-Flash`, `GLM-5.3`, `Kimi-K3.1-Pro`) and chat. Cost, tokens, and cache-hit stats appear in the footer and via `/session`.
-
-`/logout nube-sh` removes the stored credential.
-
-## API notes (from nube.sh docs)
-
-Source: <https://support.nube.sh/en-us/docs/service-%26-products/39> ("AI API Integration Guide").
-
-- **MaaS/TaaS, usage-based billing.** Platform-owned GPU clusters serving open weights; not a resale of an official API.
-- **Same API key works for both protocols**:
-  - OpenAI-compatible: `https://ai.nube-api.com/v1` (used by this extension)
-  - Anthropic-compatible: `https://ai.nube-api.com` (messages endpoint `/v1/messages`)
-- **Model IDs**: copy from the console or `GET /v1/models`. Prefer the routing model `Agent` for everyday work; `deepseek-v4.1-flash` has vision, reasoning, and tools with a 1M-token context. Within a major version the platform applies the latest minor version while the model ID stays the same.
-- **Console**: `https://console.nube.sh` → AI Model / API (keys, playground, usage & logs). Keys support per-key budgets and aliases.
-- Known OpenAI-compat differences: `reasoning_effort` replaces `thinking: {"type":"enabled"}`, tool streaming is unsupported, multi-turn tool results must follow each tool call, embeddings return 403.
-
-## Endpoints used by this extension
-
-| Endpoint | Purpose | Required? |
-|---|---|---|
-| `GET https://ai.nube-api.com/v1/models` | Model catalog (source of truth for registered models) | Yes |
-| `GET https://ai.nube-api.com/v1/models/pricing` | Pricing, context windows, capability tags (joined by name) | No (best-effort) |
-| `POST https://ai.nube-api.com/v1/chat/completions` | Chat completions (handled by Pi's built-in OpenAI API implementation) | Yes (at runtime) |
-
-## Files
-
-- `nube-sh/index.ts` — the extension (provider registration and live catalog)
-- `nube-sh/package.json` — extension manifest (`pi.extensions`)
-- `.env` — local `NUBE_SH` API key for manual testing only (gitignored; never commit it; the extension does not read it)
+MIT

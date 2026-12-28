@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+## [0.1.0] - 2025-12-28
+
+### Added
+
+- Initial release as a pi package (`pi-nubesh`).
+- `nube-sh` provider registration for the OpenAI-compatible API at `https://ai.nube-api.com/v1`.
+- Live model catalog discovered from `GET /v1/models` on start and refreshed via `refreshModels` (startup, `/model`, after `/login`, `pi update --models`).
+- Pricing metadata (input/output/cache-read rates, context windows, vision/reasoning tags) joined from `GET /v1/models/pricing`, enabling Pi's built-in cost display with cache-hit accounting.
+- Default Pi authentication: `/login nube-sh` (stored in `auth.json`) or the `NUBE_SH` environment variable.
+
+[0.1.0]: https://github.com/miifanboy/pi-nubesh/releases/tag/v0.1.0
