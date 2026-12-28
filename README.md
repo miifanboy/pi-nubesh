@@ -1,6 +1,6 @@
 # pi nube.sh extension
 
-A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provider and shows the accumulated session cost, including cache-hit accounting.
+A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provider with a live model catalog and correct pricing metadata, so Pi's built-in cost display (footer, `/session`) — including cache-hit accounting — works out of the box.
 
 ## What it does
 
@@ -15,10 +15,7 @@ A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provi
    - capabilities from `public_tags` (`image` → image input, `reasoning` → thinking support)
 
    A pricing fetch failure is non-fatal: models are still registered with zero rates.
-4. **Shows the current cost**:
-   - A compact status line while the session runs: `nube.sh $0.0123 | cache r 12,345 ($0.000259)`
-   - The `/nube-cost` command prints a full breakdown per model: input/output/cache-read/cache-write tokens and their costs, session total, and the cost of the last response.
-   - **Cache hits are accounted for**: Pi computes `usage.cost.cacheRead` from the model's `cacheRead` rate (fetched from the pricing endpoint), so cached prompt tokens are priced at the cache-read rate and appear in the status line and command output. The session totals are rebuilt from the session branch on resume/reload, so historical usage (including cache hits) is counted.
+4. **Cost display is Pi's built-in one** — the footer shows accumulated usage and cost, and `/session` shows token usage and cost for the session. Cache hits are included automatically: Pi prices `usage.cost.cacheRead` from the model's cache-read rate (fetched from the pricing endpoint), and the footer reports cache read/write tokens (`R`/`W`) and the cache-hit rate. No provider-specific cost command is needed.
 
 ## Setup
 
@@ -50,7 +47,7 @@ A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provi
 
    or make it a project extension by copying/symlinking the `nube-sh/` directory into `.pi/extensions/`, or list it in settings under `extensions`.
 
-3. Select a `nube.sh` model (e.g. `Agent`, `DeepSeek-V4.1-Flash`, `GLM-5.3`, `Kimi-K3.1-Pro`) and chat. Run `/nube-cost` to see the cost breakdown.
+3. Select a `nube.sh` model (e.g. `Agent`, `DeepSeek-V4.1-Flash`, `GLM-5.3`, `Kimi-K3.1-Pro`) and chat. Cost, tokens, and cache-hit stats appear in the footer and via `/session`.
 
 `/logout nube-sh` removes the stored credential.
 
@@ -76,6 +73,6 @@ Source: <https://support.nube.sh/en-us/docs/service-%26-products/39> ("AI API In
 
 ## Files
 
-- `nube-sh/index.ts` — the extension (provider registration, catalog fetch, cost tracking, `/nube-cost`)
+- `nube-sh/index.ts` — the extension (provider registration and live catalog)
 - `nube-sh/package.json` — extension manifest (`pi.extensions`)
 - `.env` — local `NUBE_SH` API key for manual testing only (gitignored; never commit it; the extension does not read it)

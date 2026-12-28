@@ -1,9 +1,12 @@
 /**
  * nube.sh provider extension for pi
  *
- * Registers the "nube-sh" provider (OpenAI-compatible API at
- * https://ai.nube-api.com/v1) and shows the accumulated session cost,
- * including cache-hit (cached prompt tokens) accounting.
+ * Registers the **nube.sh** provider (OpenAI-compatible API at
+ * https://ai.nube-api.com/v1) with a live model catalog.
+ *
+ * Cost is shown by Pi's built-in usage display (footer and /session), which
+ * prices cache hits from the cache-read rates fetched from the pricing
+ * endpoint; no provider-specific cost command is needed.
  *
  * - Model catalog: GET /v1/models (source of truth for available models)
  * - Pricing:       GET /v1/models/pricing (joined by model name, case-insensitive)
@@ -27,7 +30,6 @@ const API_KEY_ENV = "NUBE_SH";
 const FETCH_TIMEOUT_MS = 15_000;
 const DEFAULT_CONTEXT_WINDOW = 131_072;
 const DEFAULT_MAX_TOKENS = 8_192;
-const WIDGET_KEY = "nube-sh-cost";
 
 // =============================================================================
 // API response shapes
@@ -124,62 +126,6 @@ async function buildCatalog(
 }
 
 // =============================================================================
-// Cost tracking
-// =============================================================================
-
-interface CostAccumulator {
-	input: number;
-	output: number;
-	cacheRead: number;
-	cacheWrite: number;
-	costInput: number;
-	costOutput: number;
-	costCacheRead: number;
-	costCacheWrite: number;
-	total: number;
-}
-
-interface ModelStats extends CostAccumulator {
-	label: string;
-}
-
-function emptyAccumulator(): CostAccumulator {
-	return {
-		input: 0,
-		output: 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		costInput: 0,
-		costOutput: 0,
-		costCacheRead: 0,
-		costCacheWrite: 0,
-		total: 0,
-	};
-}
-
-function addUsage(acc: CostAccumulator, usage: { input: number; output: number; cacheRead: number; cacheWrite: number; cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } }): void {
-	acc.input += usage.input;
-	acc.output += usage.output;
-	acc.cacheRead += usage.cacheRead;
-	acc.cacheWrite += usage.cacheWrite;
-	acc.costInput += usage.cost.input;
-	acc.costOutput += usage.cost.output;
-	acc.costCacheRead += usage.cost.cacheRead;
-	acc.costCacheWrite += usage.cost.cacheWrite;
-	acc.total += usage.cost.total;
-}
-
-function formatUsd(value: number): string {
-	if (value === 0) return "$0.00";
-	if (value < 0.0001) return `$${value.toExponential(2)}`;
-	return `$${value.toFixed(value < 0.01 ? 6 : 4)}`;
-}
-
-function formatTokens(value: number): string {
-	return value.toLocaleString("en-US");
-}
-
-// =============================================================================
 // Extension entry point
 // =============================================================================
 
@@ -219,127 +165,11 @@ export default async function (pi: ExtensionAPI) {
 			try {
 				const models = await buildCatalog(key, baseUrl, context.signal);
 				if (models.length > 0) return models;
-			} catch (error) {
+			} catch {
 				// Keep the previously known catalog if the refresh fails.
 			}
 			return catalog;
 		},
 	});
-
-	// ---- session cost tracking -------------------------------------------------
-
-	const totals = emptyAccumulator();
-	const byModel = new Map<string, ModelStats>();
-	let lastMessageCost: { label: string; usage: CostAccumulator } | undefined;
-
-	function renderStatus(ctx: { ui: { setStatus: (key: string, text: string | undefined) => void } }): void {
-		if (totals.total === 0 && totals.input === 0 && totals.output === 0) {
-			ctx.ui.setStatus(WIDGET_KEY, undefined);
-			return;
-		}
-		const cacheNote =
-			totals.cacheRead > 0 || totals.cacheWrite > 0
-				? ` | cache r ${formatTokens(totals.cacheRead)} (${formatUsd(totals.costCacheRead)})`
-				: "";
-		ctx.ui.setStatus(
-			WIDGET_KEY,
-			`nube.sh ${formatUsd(totals.total)}${cacheNote}`,
-		);
-	}
-
-	function recordMessage(message: unknown): void {
-		if (!message || typeof message !== "object") return;
-		const msg = message as { role?: string; provider?: string; model?: string; usage?: Parameters<typeof addUsage>[1] };
-		if (msg.role !== "assistant" || !msg.usage?.cost) return;
-		addUsage(totals, msg.usage);
-		const label = `${msg.provider ?? "?"}/${msg.model ?? "?"}`;
-		let stats = byModel.get(label);
-		if (!stats) {
-			stats = { label, ...emptyAccumulator() };
-			byModel.set(label, stats);
-		}
-		addUsage(stats, msg.usage);
-		lastMessageCost = { label, usage: { ...emptyAccumulator(), ...pickUsage(msg.usage) } };
-	}
-
-	function pickUsage(usage: Parameters<typeof addUsage>[1]): CostAccumulator {
-		return {
-			input: usage.input,
-			output: usage.output,
-			cacheRead: usage.cacheRead,
-			cacheWrite: usage.cacheWrite,
-			costInput: usage.cost.input,
-			costOutput: usage.cost.output,
-			costCacheRead: usage.cost.cacheRead,
-			costCacheWrite: usage.cost.cacheWrite,
-			total: usage.cost.total,
-		};
-	}
-
-	pi.on("session_start", async (_event, ctx) => {
-		// Reset and rebuild from the session branch (survives resume/reload).
-		for (const key of Object.keys(totals) as (keyof CostAccumulator)[]) totals[key] = 0;
-		byModel.clear();
-		lastMessageCost = undefined;
-		for (const entry of ctx.sessionManager.getBranch()) {
-			if (entry.type === "message") recordMessage(entry.message);
-		}
-		renderStatus(ctx);
-	});
-
-	pi.on("message_end", async (event, ctx) => {
-		recordMessage(event.message);
-		renderStatus(ctx);
-	});
-
-	pi.on("session_shutdown", async (_event, ctx) => {
-		ctx.ui.setStatus(WIDGET_KEY, undefined);
-	});
-
-	// ---- /cost command ---------------------------------------------------------
-
-	pi.registerCommand("nube-cost", {
-		description: "Show accumulated session cost (tokens, cost, and cache-hit breakdown)",
-		async handler(_args, ctx) {
-			const lines: string[] = [];
-			lines.push(`Session cost (${PROVIDER_NAME})`);
-			lines.push("");
-			if (byModel.size === 0) {
-				lines.push("No usage recorded yet.");
-			} else {
-				for (const stats of byModel.values()) {
-					lines.push(`${stats.label}`);
-					lines.push(
-						`  tokens: in ${formatTokens(stats.input)} | out ${formatTokens(stats.output)} | cache read ${formatTokens(stats.cacheRead)} | cache write ${formatTokens(stats.cacheWrite)}`,
-					);
-					lines.push(
-						`  cost:   ${formatUsd(stats.costInput)} in | ${formatUsd(stats.costOutput)} out | ${formatUsd(stats.costCacheRead)} cache read${stats.cacheWrite > 0 ? ` | ${formatUsd(stats.costCacheWrite)} cache write` : ""}`,
-					);
-					lines.push(`  total:  ${formatUsd(stats.total)}`);
-					lines.push("");
-				}
-				lines.push(
-					`TOTAL  ${formatUsd(totals.total)}  (${formatTokens(totals.input + totals.output + totals.cacheRead + totals.cacheWrite)} tokens)`,
-				);
-				lines.push(
-					`  in ${formatUsd(totals.costInput)} | out ${formatUsd(totals.costOutput)} | cache read ${formatUsd(totals.costCacheRead)} | cache write ${formatUsd(totals.costCacheWrite)}`,
-				);
-				if (totals.cacheRead > 0) {
-					lines.push(`  cache-hit tokens served: ${formatTokens(totals.cacheRead)}`);
-				}
-			}
-			if (lastMessageCost) {
-				const last = lastMessageCost.usage;
-				lines.push("");
-				lines.push(
-					`Last response (${lastMessageCost.label}): ${formatUsd(last.total)} (cache read ${formatTokens(last.cacheRead)} tokens, ${formatUsd(last.costCacheRead)})`,
-				);
-			}
-			if (ctx.hasUI) {
-				ctx.ui.notify(lines.join("\n"), "info");
-			} else {
-				console.log(lines.join("\n"));
-			}
-		},
-	});
 }
+
