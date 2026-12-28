@@ -6,9 +6,9 @@ A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provi
 
 1. **Registers the `nube-sh` provider** (OpenAI-compatible API):
    - Base URL: `https://ai.nube-api.com/v1`
-   - Auth: `Authorization: Bearer $NUBE_SH`
+   - Auth: stored `/login` credential, or the `NUBE_SH` environment variable (sent as `Authorization: Bearer <key>`)
    - API: `openai-completions` (Pi's built-in OpenAI Chat Completions streaming, so tool calls, cancellation, and usage accounting are handled by Pi)
-2. **Discovers models on start** via `GET /v1/models` — the model list endpoint is the source of truth, not the pricing endpoint. The catalog is fetched when the extension loads and is also refreshed through the provider's `refreshModels` hook, so new models show up without editing this repo.
+2. **Discovers models** via `GET /v1/models` — the model list endpoint is the source of truth, not the pricing endpoint. The catalog is fetched at startup (via the `NUBE_SH` env var when set) and refreshed through the provider's `refreshModels` hook — which Pi runs in the background at interactive startup, when `/model` opens, after `/login`, and on `pi update --models` — using the stored login credential. New models show up without editing this repo.
 3. **Fetches pricing** from `GET /v1/models/pricing` and joins it to the model list by name (case-insensitive). Pricing metadata contributes:
    - input / output / cache-read cost per million tokens
    - context window (`public_context_window`)
@@ -22,17 +22,25 @@ A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provi
 
 ## Setup
 
-1. The API key lives in `.env` at the repo root (gitignored):
+1. Register the API key with Pi's default login flow:
 
    ```
-   NUBE_SH=sk-...
+   /login nube-sh
    ```
 
-   The extension reads `NUBE_SH` from the environment; if it is not set, it parses `.env` from the cwd, the extension directory, or the parent of the extension directory and exports it into `process.env`, so the `$NUBE_SH` key interpolation works too. You can also just export it in your shell:
+   Pi prompts "Enter API key" (secret input) and stores the credential in
+   `~/.pi/agent/auth.json`. After login, Pi refreshes the model catalog in the
+   background. The stored credential takes precedence over environment variables.
+
+   Alternatively, set the `NUBE_SH` environment variable before starting Pi:
 
    ```powershell
    $env:NUBE_SH = "sk-..."
    ```
+
+   (This is what a `.env` file in this repo is for — local testing only. The
+   extension itself never reads `.env`; it uses Pi's default `/login`
+   credential storage.)
 
 2. Load the extension. Either point Pi at this directory:
 
@@ -43,6 +51,8 @@ A [pi.dev](https://pi.dev) extension that registers **nube.sh** as a model provi
    or make it a project extension by copying/symlinking the `nube-sh/` directory into `.pi/extensions/`, or list it in settings under `extensions`.
 
 3. Select a `nube.sh` model (e.g. `Agent`, `DeepSeek-V4.1-Flash`, `GLM-5.3`, `Kimi-K3.1-Pro`) and chat. Run `/nube-cost` to see the cost breakdown.
+
+`/logout nube-sh` removes the stored credential.
 
 ## API notes (from nube.sh docs)
 
@@ -68,4 +78,4 @@ Source: <https://support.nube.sh/en-us/docs/service-%26-products/39> ("AI API In
 
 - `nube-sh/index.ts` — the extension (provider registration, catalog fetch, cost tracking, `/nube-cost`)
 - `nube-sh/package.json` — extension manifest (`pi.extensions`)
-- `.env` — `NUBE_SH` API key (gitignored; never commit it)
+- `.env` — local `NUBE_SH` API key for manual testing only (gitignored; never commit it; the extension does not read it)

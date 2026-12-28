@@ -7,16 +7,14 @@
  *
  * - Model catalog: GET /v1/models (source of truth for available models)
  * - Pricing:       GET /v1/models/pricing (joined by model name, case-insensitive)
- * - API key:       NUBE_SH environment variable (also read from a .env file)
+ * - API key:       default Pi auth — `/login nube-sh` stores the key in
+ *                  auth.json; the NUBE_SH environment variable is also honored.
  *
  * The catalog is fetched on extension load (startup) and refreshed through
  * refreshModels so new models appear without editing this file.
  */
 
 import type { ExtensionAPI, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 // =============================================================================
 // Constants
@@ -50,49 +48,6 @@ interface NubePricingEntry {
 	public_tags?: string[];
 	public_context_window?: number;
 	description?: string;
-}
-
-// =============================================================================
-// API key resolution
-// =============================================================================
-
-/** Parse NUBE_SH from a .env file (KEY=VALUE lines, # comments). */
-function parseDotEnv(path: string): string | undefined {
-	try {
-		const text = readFileSync(path, "utf8");
-		for (const line of text.split(/\r?\n/)) {
-			const trimmed = line.trim();
-			if (!trimmed || trimmed.startsWith("#")) continue;
-			const match = /^(?:export\s+)?NUBE_SH\s*=\s*(.*)$/.exec(trimmed);
-			if (match) {
-				const value = match[1].trim().replace(/^["'](.*)["']$/, "$1");
-				if (value) return value;
-			}
-		}
-	} catch {
-		// File missing or unreadable: ignore, other candidates may work.
-	}
-	return undefined;
-}
-
-/**
- * Make sure NUBE_SH is in process.env so that both the "$NUBE_SH" apiKey
- * interpolation and the catalog fetches work. Falls back to a .env file in
- * the cwd, the extension directory, or the parent of the extension directory.
- */
-function ensureApiKey(): string | undefined {
-	const fromEnv = process.env[API_KEY_ENV];
-	if (fromEnv) return fromEnv;
-	const extensionDir = dirname(fileURLToPath(import.meta.url));
-	const candidates = [process.cwd(), extensionDir, dirname(extensionDir)];
-	for (const dir of candidates) {
-		const key = parseDotEnv(join(dir, ".env"));
-		if (key) {
-			process.env[API_KEY_ENV] = key;
-			return key;
-		}
-	}
-	return undefined;
 }
 
 // =============================================================================
@@ -229,16 +184,19 @@ function formatTokens(value: number): string {
 // =============================================================================
 
 export default async function (pi: ExtensionAPI) {
-	ensureApiKey();
-
-	// Fetch the catalog at startup so startup model selection sees real models.
+	// Fetch the catalog at startup when the NUBE_SH environment variable is set.
+	// When the key comes from `/login nube-sh` (stored in auth.json), Pi runs a
+	// background catalog refresh at startup and after /login, which populates
+	// the catalog through refreshModels with the stored credential.
 	let catalog: ProviderModelConfig[] = [];
-	try {
-		catalog = await buildCatalog(process.env[API_KEY_ENV], BASE_URL, AbortSignal.timeout(FETCH_TIMEOUT_MS));
-	} catch {
-		// Startup fetch failed (offline or missing key): register the provider
-		// anyway; refreshModels retries on later model refreshes.
-		console.warn(`[nube-sh] initial model catalog fetch failed; will retry on refresh`);
+	const startupKey = process.env[API_KEY_ENV];
+	if (startupKey) {
+		try {
+			catalog = await buildCatalog(startupKey, BASE_URL, AbortSignal.timeout(FETCH_TIMEOUT_MS));
+		} catch {
+			// Startup fetch failed: register the provider anyway; refreshModels retries.
+			console.warn(`[nube-sh] initial model catalog fetch failed; will retry on refresh`);
+		}
 	}
 
 	pi.registerProvider(PROVIDER_ID, {
@@ -249,10 +207,14 @@ export default async function (pi: ExtensionAPI) {
 		// Initial catalog (empty if startup fetch failed; refreshModels fixes it).
 		models: catalog,
 		// Refresh the live catalog on demand (e.g. pi model refresh) and at
-		// startup initialization when the network is allowed.
+		// startup initialization when the network is allowed. Uses the stored
+		// /login credential when present, falling back to NUBE_SH from env.
 		async refreshModels(context) {
 			const credential = context.credential;
-			const key = credential && "key" in credential ? credential.key : process.env[API_KEY_ENV];
+			const key =
+				credential && "key" in credential && credential.key
+					? credential.key
+					: process.env[API_KEY_ENV];
 			const baseUrl = context.baseUrl ?? BASE_URL;
 			try {
 				const models = await buildCatalog(key, baseUrl, context.signal);
