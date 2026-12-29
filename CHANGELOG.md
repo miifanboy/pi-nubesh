@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- `/nube-cost` command: lists every available nube.sh model with its current prices (context window, input/output/cache-read rates in USD per 1M tokens). Fetches the live catalog from `GET /v1/models` + `GET /v1/models/pricing` using the stored `/login` credential (or `NUBE_SH`).
+- npm badge linking to the package page in the README.
+
+[0.2.0]: https://github.com/miifanboy/pi-nubesh/releases/tag/v0.2.0
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

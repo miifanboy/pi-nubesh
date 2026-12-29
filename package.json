@@ -1,6 +1,6 @@
 {
 	"name": "pi-nubesh",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "nube.sh provider for pi.dev: OpenAI-compatible models with a live catalog and correct pricing metadata (cache-hit aware cost display)",
 	"keywords": ["pi-package", "pi", "pi-extension", "provider", "nube.sh", "nubesh"],
 	"license": "MIT",

@@ -1,6 +1,9 @@
 # pi-nubesh
 
-The **nube.sh** provider for [pi.dev](https://pi.dev). Install it once and nube.sh models show up in Pi's model picker — with live model discovery and accurate cost tracking, including cache hits.
+[![npm version](https://img.shields.io/npm/v/pi-nubesh.svg)](https://www.npmjs.com/package/pi-nubesh)
+[![pi-package](https://img.shields.io/badge/pi-package-purple.svg)](https://pi.dev/packages)
+
+The **nube.sh** provider for [pi.dev](https://pi.dev). Install it once and nube.sh models show up in Pi's model picker — with live model discovery, accurate cost tracking, and a price list command.
 
 ## Features
 
@@ -8,6 +11,7 @@ The **nube.sh** provider for [pi.dev](https://pi.dev). Install it once and nube.
 - **Live model catalog** — models are fetched from `GET /v1/models` at startup and refreshed automatically (startup, opening `/model`, after login), so new models appear without updating the package.
 - **Accurate pricing** — rates are joined from `GET /v1/models/pricing` (input / output / cache-read per million tokens, context windows, vision and reasoning capabilities).
 - **Cost display with cache hits** — Pi's built-in footer and `/session` show cost and token usage, with cached prompt tokens priced at the cache-read rate. No extra commands needed.
+- **`/nube-cost`** — see every nube.sh model with its current prices: context window and input/output/cache-read rates in USD per 1M tokens, fetched live.
 - **Standard auth** — your key is stored by Pi's `/login` flow in `auth.json` (or use the `NUBE_SH` environment variable).
 - **OpenAI-compatible streaming** — uses Pi's built-in implementation, so tool calling, cancellation, and usage accounting all work.
 
@@ -29,6 +33,7 @@ pi -e npm:pi-nubesh
 2. **Log in**: run `/login nube-sh` and paste your API key (create one at [console.nube.sh](https://console.nube.sh) → AI Model / API → Key management). Pi stores it securely in `auth.json`.
 3. **Pick a model**: run `/model` and choose a `nube-sh` model. Not sure which? Pick `Agent` — nube.sh's smart-routing model. Other popular options: `DeepSeek-V4.1-Flash` (vision + tools, 1M context), `GLM-5.3`, `Kimi-K3.1-Pro`.
 4. **Chat**. The footer shows your accumulated cost and token usage as you go; `/session` shows the full breakdown. Cache hits (repeated prompt prefixes) are priced at the discounted cache-read rate automatically.
+5. **Compare prices**: run `/nube-cost` to list all available nube.sh models with their current per-million-token prices.
 
 ## Configuration
 
