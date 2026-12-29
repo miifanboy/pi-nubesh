@@ -49,6 +49,12 @@ pi -e npm:pi-nubesh
 - Pricing fetch failures are non-fatal: models still register (with zero rates) and pricing is retried on the next refresh.
 - See the [nube.sh API guide](https://support.nube.sh/en-us/docs/service-%26-products/39) for model IDs, limits, and billing details.
 
+## Disclaimer
+
+This project is **not affiliated with, endorsed by, or maintained by nube.sh**. "nube.sh" and related names are used descriptively to identify the provider this package integrates with; all trademarks belong to their respective owners.
+
+The author is **not responsible for any issues arising from the nube.sh service** — availability, pricing changes, model availability, billing, account problems, or data handling. Use of the nube.sh API is governed by nube.sh's own terms and privacy policies. This software is provided "as is", without warranty of any kind.
+
 ## License
 
 MIT

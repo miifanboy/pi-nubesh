@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.2.1] - 2026-12-29
+
+### Added
+
+- Disclaimer in the README: this project is not affiliated with nube.sh and the author is not responsible for any issues arising from the nube.sh service.
+
+[0.2.1]: https://github.com/miifanboy/pi-nubesh/releases/tag/v0.2.1
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
